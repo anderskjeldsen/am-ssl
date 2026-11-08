@@ -13,6 +13,83 @@
 #include <libc/Am/Net/Ssl/SslSocketStream.h>
 #include <libc/core_inline_functions.h>
 
+#include <openssl/err.h>
+#include <pthread.h>
+#include <signal.h>
+#include <sys/socket.h>
+#include <time.h>
+
+// A write to a closed connection raises SIGPIPE, which would kill the process
+// before the failure could be thrown. OpenSSL writes with plain write(), so
+// where there's no per-socket opt-out, the signal is held back and discarded
+// around each call. Ignoring it process-wide isn't a library's decision.
+#ifdef SO_NOSIGPIPE
+typedef char sigpipe_guard;
+static void sigpipe_guard_enter(sigpipe_guard *guard) { (void) guard; }
+static void sigpipe_guard_leave(sigpipe_guard *guard) { (void) guard; }
+#else
+typedef struct {
+	sigset_t previous;
+	bool already_pending;
+} sigpipe_guard;
+
+static void sigpipe_guard_enter(sigpipe_guard *guard)
+{
+	sigset_t pipe_only, pending;
+	sigemptyset(&pipe_only);
+	sigaddset(&pipe_only, SIGPIPE);
+	sigpending(&pending);
+	guard->already_pending = sigismember(&pending, SIGPIPE) == 1;
+	if (!guard->already_pending) {
+		pthread_sigmask(SIG_BLOCK, &pipe_only, &guard->previous);
+	}
+}
+
+static void sigpipe_guard_leave(sigpipe_guard *guard)
+{
+	if (guard->already_pending) {
+		return;
+	}
+	sigset_t pipe_only, pending;
+	sigemptyset(&pipe_only);
+	sigaddset(&pipe_only, SIGPIPE);
+	sigpending(&pending);
+	if (sigismember(&pending, SIGPIPE) == 1) {
+		struct timespec no_wait = { 0, 0 };
+		sigtimedwait(&pipe_only, NULL, &no_wait);
+	}
+	pthread_sigmask(SIG_SETMASK, &guard->previous, NULL);
+}
+#endif
+
+// Whether a failed SSL_read is just the end of the stream. A peer that closes
+// TCP without close_notify counts: many servers do, and a plain Socket reports
+// the same close as 0. Framing such as Content-Length is what detects truncation.
+static bool read_failure_is_end_of_stream(int error, int result)
+{
+	if (error == SSL_ERROR_ZERO_RETURN) {
+		return true;
+	}
+	if (error == SSL_ERROR_SYSCALL) {
+		return result == 0 && ERR_peek_error() == 0;
+	}
+#ifdef SSL_R_UNEXPECTED_EOF_WHILE_READING
+	if (error == SSL_ERROR_SSL) {
+		return ERR_GET_REASON(ERR_peek_error()) == SSL_R_UNEXPECTED_EOF_WHILE_READING;
+	}
+#endif
+	return false;
+}
+
+static const char *read_failure_message(int error)
+{
+	// The socket is blocking, so "try again" only ever means SO_RCVTIMEO expired.
+	if (error == SSL_ERROR_WANT_READ || error == SSL_ERROR_WANT_WRITE) {
+		return "Timed out reading from the TLS connection";
+	}
+	return "Error reading from the TLS connection";
+}
+
 function_result Am_Net_Ssl_SslSocketStream__native_init_0(aobject * const this)
 {
 	function_result __result = { .has_return_value = false };
@@ -75,6 +152,11 @@ function_result Am_Net_Ssl_SslSocketStream__native_init_0(aobject * const this)
 		goto __fail3;
     }	
 
+#ifdef SO_NOSIGPIPE
+	int no_sigpipe = 1;
+	setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &no_sigpipe, sizeof(no_sigpipe));
+#endif
+
 	// get host name
 	aobject * const host_name = __unwrap(this_r->object_properties.class_object_properties.properties[Am_Net_Ssl_SslSocketStream_P_hostName].nullable_value.value.object_value);
 	// get host name string_holder
@@ -93,7 +175,11 @@ function_result Am_Net_Ssl_SslSocketStream__native_init_0(aobject * const this)
         goto __fail4;
     }
 
-    if (SSL_connect(ssl) != 1) {
+	sigpipe_guard guard;
+	sigpipe_guard_enter(&guard);
+	int connected = SSL_connect(ssl);
+	sigpipe_guard_leave(&guard);
+    if (connected != 1) {
 		__throw_simple_exception("Failed to do SSL handshake", "in Am_Net_Ssl_SslSocketStream__native_init_0", &__result);
 		goto __fail4;
     }
@@ -141,7 +227,10 @@ function_result Am_Net_Ssl_SslSocketStream__native_release_0(aobject * const thi
 
 	if (holder != NULL) {
 		X509_free(holder->cert);
+		sigpipe_guard guard;
+		sigpipe_guard_enter(&guard);
 		SSL_shutdown(holder->ssl);
+		sigpipe_guard_leave(&guard);
 		SSL_free(holder->ssl);
 		SSL_CTX_free(holder->ssl_ctx);
 	}
@@ -178,9 +267,24 @@ function_result Am_Net_Ssl_SslSocketStream_read_0(aobject * const this, aobject 
 			goto __exit;
 		}
 
-		int received = SSL_read(holder->ssl, ((unsigned char *) array_holder->array_data) + offset, length);
-		__result.return_value.value.int_value = received;
-		__result.return_value.flags = PRIMITIVE_INT;
+		int received = 0;
+		if (length > 0) {
+			sigpipe_guard guard;
+			ERR_clear_error();
+			sigpipe_guard_enter(&guard);
+			received = SSL_read(holder->ssl, ((unsigned char *) array_holder->array_data) + offset, length);
+			sigpipe_guard_leave(&guard);
+			if (received <= 0) {
+				int error = SSL_get_error(holder->ssl, received);
+				if (!read_failure_is_end_of_stream(error, received)) {
+					__throw_simple_exception(read_failure_message(error), "in Am_Net_Ssl_SslSocketStream_read_0", &__result);
+					goto __exit;
+				}
+				received = 0;
+			}
+		}
+		__result.return_value.value.uint_value = received;
+		__result.return_value.flags = PRIMITIVE_UINT;
 		__returning = true;
 	}
 
@@ -214,9 +318,18 @@ function_result Am_Net_Ssl_SslSocketStream_write_0(aobject * const this, aobject
 			__returning = true;
 			goto __exit;
 		}
-		int sent = SSL_write(holder->ssl, ((unsigned char *) array_holder->array_data) + offset, length);
-		__result.return_value.value.int_value = sent;
-		__result.return_value.flags = PRIMITIVE_UINT;
+		if (length > 0) {
+			sigpipe_guard guard;
+			ERR_clear_error();
+			sigpipe_guard_enter(&guard);
+			int sent = SSL_write(holder->ssl, ((unsigned char *) array_holder->array_data) + offset, length);
+			sigpipe_guard_leave(&guard);
+			if (sent <= 0) {
+				__throw_simple_exception("Error writing to the TLS connection", "in Am_Net_Ssl_SslSocketStream_write_0", &__result);
+				__returning = true;
+				goto __exit;
+			}
+		}
 	}
 __exit: ;
 	if (this != NULL) {

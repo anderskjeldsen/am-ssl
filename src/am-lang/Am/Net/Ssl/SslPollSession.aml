@@ -1,0 +1,69 @@
+namespace Am.Net.Ssl
+{
+    /**
+     * TLS over a socket somebody else waits on.
+     *
+     * Every existing path in this package owns its blocking: SslSocketStream's
+     * handshake and reads block the calling thread, which is why concurrency
+     * costs a thread per connection. This one never blocks and never waits. It
+     * reports what it is waiting FOR, so a caller holding many connections can
+     * put them all in one Am.Net.SocketPoll.wait and drive whichever moves.
+     *
+     * The contract is the three constants below. Any call can come back
+     * WANT_READ or WANT_WRITE, including a write that wants readability --
+     * that is not a mistake, it is TLS: a renegotiation or a session ticket
+     * arriving mid-write means the record layer needs to read before it can
+     * write. A caller that polls only for writability on a write will hang.
+     *
+     * Usage: set the socket non-blocking and connect it with SocketPoll, then
+     * call handshake() until it returns OK, re-polling for whatever it asked
+     * for each time. send() and receive() follow the same rule afterwards.
+     *
+     * Implemented for libc, AmigaOS and MorphOS. The Amiga ports are AmiSSL,
+     * which exposes the same OpenSSL 3.x API; on AmigaOS the per-task AmiSSL
+     * slot is opened explicitly first, because -lamisslauto is not linked
+     * there. AmiSSL's per-task rule -- handshake and read on the task that
+     * opened it -- suits this class, since a reactor drives every connection
+     * from one task.
+     */
+    #implementationPlatforms "libc", "amigaos", "morphos-ppc"
+    native class SslPollSession(private var socket: Am.Net.Socket, private var hostName: String)
+    {
+        import Am.Lang
+        import Am.Net
+
+        // Returned by handshake, send and receive.
+        static const OK: Int = 0
+        static const WANT_READ: Int = -1
+        static const WANT_WRITE: Int = -2
+        static const FAILED: Int = -3
+        static const CLOSED: Int = -4
+
+        /**
+         * Drives the handshake as far as it will go without blocking.
+         * @return OK once established, WANT_READ or WANT_WRITE to say what to
+         *         wait for before calling again, FAILED on a TLS error.
+         *         Verification failure is FAILED: the certificate chain and
+         *         the server's identity are both checked, as elsewhere in this
+         *         package.
+         */
+        native fun handshake(): Int
+
+        /**
+         * @return the number of bytes written (never partial beyond what TLS
+         *         accepted), or WANT_READ/WANT_WRITE/FAILED.
+         */
+        native fun send(buffer: UByte[], offset: Long, length: UInt): Int
+
+        /**
+         * @return the number of bytes read, CLOSED at a clean shutdown, or
+         *         WANT_READ/WANT_WRITE/FAILED. Zero is never returned for a
+         *         closed connection, so a caller cannot confuse "nothing yet"
+         *         with "finished" the way a plain socket read does.
+         */
+        native fun receive(buffer: UByte[], offset: Long, length: UInt): Int
+
+        /** Sends close_notify if it can, then drops the TLS state. */
+        native fun close()
+    }
+}

@@ -10,8 +10,12 @@ namespace Am.Net.Ssl
         import Am.Net
         import Am.Threading
 
+        // Same contract as a plain Socket: returns 0 at the end of the stream,
+        // and throws on a failed connection or an expired receive timeout. A peer
+        // closing without close_notify is the end of the stream too.
         native fun read(buffer: UByte[], offset: Long, length: UInt): UInt
 
+        // Writes everything or throws.
         native fun write(buffer: UByte[], offset: Long, length: UInt)
 
         fun seekFromStart(offset: Long) {

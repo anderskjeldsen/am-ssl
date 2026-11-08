@@ -15,6 +15,36 @@
 #include <stdio.h>
 #include <errno.h>
 
+#include <openssl/err.h>
+
+// Whether a failed SSL_read is just the end of the stream. A peer that closes
+// TCP without close_notify counts: many servers do, and a plain Socket reports
+// the same close as 0. Framing such as Content-Length is what detects truncation.
+static bool read_failure_is_end_of_stream(int error, int result)
+{
+    if (error == SSL_ERROR_ZERO_RETURN) {
+        return true;
+    }
+    if (error == SSL_ERROR_SYSCALL) {
+        return result == 0 && ERR_peek_error() == 0;
+    }
+#ifdef SSL_R_UNEXPECTED_EOF_WHILE_READING
+    if (error == SSL_ERROR_SSL) {
+        return ERR_GET_REASON(ERR_peek_error()) == SSL_R_UNEXPECTED_EOF_WHILE_READING;
+    }
+#endif
+    return false;
+}
+
+static const char *read_failure_message(int error)
+{
+    // The socket is blocking, so "try again" only ever means SO_RCVTIMEO expired.
+    if (error == SSL_ERROR_WANT_READ || error == SSL_ERROR_WANT_WRITE) {
+        return "Timed out reading from the TLS connection";
+    }
+    return "Error reading from the TLS connection";
+}
+
 function_result Am_Net_Ssl_SslSocketStream__native_init_0(aobject * const this)
 {
     function_result __result = { .has_return_value = false };
@@ -195,9 +225,21 @@ function_result Am_Net_Ssl_SslSocketStream_read_0(aobject * const this, aobject 
             goto __exit;
         }
 
-        received = SSL_read(holder->ssl, ((unsigned char *) a_holder->array_data) + offset, length);
-        __result.return_value.value.int_value = received;
-        __result.return_value.flags = PRIMITIVE_INT;
+        received = 0;
+        if (length > 0) {
+            ERR_clear_error();
+            received = SSL_read(holder->ssl, ((unsigned char *) a_holder->array_data) + offset, length);
+            if (received <= 0) {
+                int error = SSL_get_error(holder->ssl, received);
+                if (!read_failure_is_end_of_stream(error, received)) {
+                    __throw_simple_exception(read_failure_message(error), "in Am_Net_Ssl_SslSocketStream_read_0", &__result);
+                    goto __exit;
+                }
+                received = 0;
+            }
+        }
+        __result.return_value.value.uint_value = received;
+        __result.return_value.flags = PRIMITIVE_UINT;
         __returning = true;
     }
 
@@ -236,9 +278,15 @@ function_result Am_Net_Ssl_SslSocketStream_write_0(aobject * const this, aobject
             goto __exit;
         }
 
-        sent = SSL_write(holder->ssl, ((unsigned char *) a_holder->array_data) + offset, length);
-        __result.return_value.value.int_value = sent;
-        __result.return_value.flags = PRIMITIVE_UINT;
+        if (length > 0) {
+            ERR_clear_error();
+            sent = SSL_write(holder->ssl, ((unsigned char *) a_holder->array_data) + offset, length);
+            if (sent <= 0) {
+                __throw_simple_exception("Error writing to the TLS connection", "in Am_Net_Ssl_SslSocketStream_write_0", &__result);
+                __returning = true;
+                goto __exit;
+            }
+        }
     }
 __exit: ;
     if (this != NULL) {
