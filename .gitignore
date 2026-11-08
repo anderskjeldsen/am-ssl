@@ -6,3 +6,5 @@ c-libs/AmiSSL*
 c-libs/openssl
 amlc.jar
 examples/*/builds
+# amlc clones dependencies here at build time
+dependencies/
