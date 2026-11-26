@@ -53,6 +53,9 @@ platforms:
   - id: linux-x64
     extends: libc
     gccCommand: gcc
+    gccAdditionalLibraries:
+      - ssl
+      - crypto
   - id: linux-ppc32
     extends: libc
     gccCommand: powerpc-linux-gnu-gcc -O1
