@@ -13,10 +13,12 @@
 #include <Am/Lang/Exception.h>
 #include <libc/core_inline_functions.h>
 
-// AROS x86_64: no OpenSSL for the target (the AROS SDK ships no openssl
-// headers and there is no x86_64-aros libssl to link against), so this
-// platform gets an explicit unsupported implementation instead of the
-// libc/OpenSSL one — same approach as the aros (aarch64) placeholder.
+// AROS x86_64: still a placeholder. The ABIv11 SDK (SDK-202609, from
+// deadwood2/AROS @ ABIv11_2026.09) does ship OpenSSL 1.1.0h
+// (include/openssl + libssl.a/libcrypto.a; no Mbed TLS), so a real
+// implementation is possible — but this platform still gets an explicit
+// unsupported implementation instead of the libc/OpenSSL one, same
+// approach as the aros (aarch64) placeholder.
 //
 // PLACEHOLDER: every entry point is inert. Nothing throws, nothing is
 // required to link, and no TLS library is referenced — the point is simply

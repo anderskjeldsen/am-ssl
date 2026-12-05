@@ -9,10 +9,12 @@
 #include <Am/Lang/String.h>
 #include <libc/core_inline_functions.h>
 
-// AROS x86_64: no OpenSSL for the target (the AROS SDK ships no openssl
-// headers and there is no x86_64-aros libssl to link against), so this
-// platform gets an explicit unsupported implementation instead of the
-// libc/OpenSSL one — same approach as the aros (aarch64) placeholders.
+// AROS x86_64: still a placeholder. The ABIv11 SDK (SDK-202609, from
+// deadwood2/AROS @ ABIv11_2026.09) does ship OpenSSL 1.1.0h
+// (include/openssl + libssl.a/libcrypto.a; no Mbed TLS), so this platform
+// gets an explicit unsupported implementation instead of the libc/OpenSSL
+// one only until a real port is written — same approach as the aros
+// (aarch64) placeholders.
 //
 // PLACEHOLDER: every entry point is inert. handshake reports failure
 // (AMSSL_FAILED), send/receive report 0 bytes (end-of-stream), so a TLS
@@ -20,8 +22,8 @@
 // is the thing to remember when something that should have used https just
 // returns nothing on AROS.
 //
-// Swap this file for a real port once an x86_64-aros OpenSSL (or an AROS
-// AmiSSL equivalent) exists.
+// Swap this file for a real port against the SDK's OpenSSL 1.1.0h
+// (libssl.a/libcrypto.a) once one is written.
 
 #define AMSSL_FAILED     (-3)
 
