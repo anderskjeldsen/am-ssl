@@ -2,7 +2,7 @@
 namespace Am.Net.Ssl
 {
 
-    #implementationPlatforms "libc", "amigaos", "morphos-ppc", "aros"
+    #implementationPlatforms "libc", "amigaos", "morphos-ppc", "aros", "aros-x86-64"
     native class SslSocketStream(private var socket: Socket, private var hostName: String) : Stream
     {
         import Am.Lang

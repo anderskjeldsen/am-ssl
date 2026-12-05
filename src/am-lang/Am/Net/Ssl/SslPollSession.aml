@@ -26,7 +26,7 @@ namespace Am.Net.Ssl
      * opened it -- suits this class, since a reactor drives every connection
      * from one task.
      */
-    #implementationPlatforms "libc", "amigaos", "morphos-ppc"
+    #implementationPlatforms "libc", "amigaos", "morphos-ppc", "aros-x86-64"
     native class SslPollSession(private var socket: Am.Net.Socket, private var hostName: String)
     {
         import Am.Lang
