@@ -1,0 +1,321 @@
+namespace TlsTest {
+
+    /**
+     * tlstest — checks that TLS through am-ssl works on this machine.
+     *
+     * Each check prints PASS or FAIL and a detail; the last line counts them.
+     * Needs network access (and AmiSSL 5 on AmigaOS). The checks:
+     *
+     *   https        GET / from example.com, status 200
+     *   download     a 35 KB file (the GPL v3 text from gnu.org), read to the end
+     *   smtps        implicit TLS: smtp.gmail.com:465 greets with 220
+     *   starttls     plain connection to smtp.gmail.com:587, STARTTLS, then
+     *                EHLO again over TLS
+     *   wrong host   a certificate for another name must be REFUSED
+     *   self-signed  must be REFUSED
+     *   expired      must be REFUSED
+     *   untrusted    a root nobody trusts must be REFUSED
+     *   thread       an https GET from a second thread
+     *
+     * `tlstest` runs them all; `tlstest <check>` runs one (https, download,
+     * smtps, starttls, wronghost, selfsigned, expired, untrusted, thread), and
+     * `tlstest https <host>` fetches another host.
+     */
+    class Net {
+        import Am.Lang
+        import Am.Net
+        import Am.Net.Ssl
+        import Am.Collections
+        import Am.IO
+
+        static fun connect(host: String, port: Int): Socket {
+            var s = Socket.create(AddressFamily.inet, SocketType.stream, ProtocolFamily.unspecified)
+            s.connect(host, port)
+            return s
+        }
+
+        static fun tls(host: String, port: Int): SslSocketStream {
+            return new SslSocketStream(Net.connect(host, port), host)
+        }
+
+        static fun send(stream: Stream, text: String) {
+            var bytes = text.toBytes("UTF-8")
+            stream.write(bytes, 0L, bytes.length())
+        }
+
+        /** One line without its CRLF; "" at the end of the stream. */
+        static fun line(stream: Stream): String {
+            var one = new UByte[1]
+            var bytes = List<UByte>.newList<UByte>()
+            var n = 0
+            while (n < 2000) {
+                if (stream.read(one, 0L, 1UI) == 0UI) { break }
+                if (one[0] == 10UB) { break }
+                if (one[0] != 13UB) { bytes.add(one[0]) }
+                n = n + 1
+            }
+            return String.fromBytes(bytes.toArray(), "UTF-8")
+        }
+
+        /** The last line of an SMTP reply ("250-…" lines, then "250 …"). */
+        static fun reply(stream: Stream): String {
+            var l = Net.line(stream)
+            while (l.length() > 3 && l.substring(3UI, 1UI) == "-") {
+                l = Net.line(stream)
+            }
+            return l
+        }
+
+        /** Everything up to the end of the stream; returns the byte count. */
+        static fun drain(stream: Stream): Long {
+            var buf = new UByte[4096]
+            var total = 0L
+            loop {
+                var n = stream.read(buf, 0L, 4096UI)
+                if (n == 0UI) { break }
+                total = total + n.toLong()
+            }
+            return total
+        }
+
+        /** GET / and return the status line; reads the rest to the end. */
+        static fun get(host: String, path: String): String {
+            var s = Net.tls(host, 443)
+            Net.send(s, "GET " + path + " HTTP/1.1\r\nHost: " + host
+                + "\r\nUser-Agent: tlstest\r\nConnection: close\r\n\r\n")
+            var status = Net.line(s)
+            Net.drain(s)
+            return status
+        }
+    }
+
+    class ThreadCheck : Runnable {
+        import Am.Lang
+
+        override fun run() {
+            try {
+                var status = Net.get("example.com", "/")
+                if (status.startsWith("HTTP/1.1 200")) {
+                    ("PASS  thread       " + status).println()
+                } else {
+                    ("FAIL  thread       " + status).println()
+                }
+            } catch (e: Exception) {
+                ("FAIL  thread       " + e.message).println()
+            }
+        }
+    }
+
+    class Suite(var name: String, var host: String) : Runnable {
+        import Am.Lang
+
+        override fun run() {
+            Program.runAll(this.name, this.host)
+        }
+    }
+
+    class Program {
+        import Am.Lang
+        import Am.Net
+        import Am.Net.Ssl
+        import Am.IO
+        import Am.Threading
+
+        static var passed: Int = 0
+        static var failed: Int = 0
+
+        static fun pass(name: String, detail: String) {
+            Program.passed = Program.passed + 1
+            ("PASS  " + Program.pad(name) + detail).println()
+        }
+
+        static fun fail(name: String, detail: String) {
+            Program.failed = Program.failed + 1
+            ("FAIL  " + Program.pad(name) + detail).println()
+        }
+
+        static fun pad(name: String): String {
+            var s = name
+            while (s.length() < 13) { s = s + " " }
+            return s
+        }
+
+        static fun short(text: String): String {
+            if (text.length() > 110) { return text.substring(0UI, 110UI) + "…" }
+            return text
+        }
+
+        static fun https(host: String) {
+            try {
+                var status = Net.get(host, "/")
+                if (status.startsWith("HTTP/1.1 2") || status.startsWith("HTTP/1.1 3")) {
+                    Program.pass("https", host + ": " + status)
+                } else {
+                    Program.fail("https", host + ": " + status)
+                }
+            } catch (e: Exception) {
+                Program.fail("https", host + ": " + Program.short(e.message))
+            }
+        }
+
+        /** No TLS: a plain HTTP request, to tell the network from TLS. */
+        static fun plain() {
+            try {
+                var s = new SocketStream(Net.connect("example.com", 80))
+                Net.send(s, "GET / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n")
+                var status = Net.line(s)
+                Net.drain(s)
+                if (status.startsWith("HTTP/1.1 ")) {
+                    Program.pass("plain", "http://example.com/: " + status)
+                } else {
+                    Program.fail("plain", status)
+                }
+            } catch (e: Exception) {
+                Program.fail("plain", Program.short(e.message))
+            }
+        }
+
+        static fun download() {
+            try {
+                var s = Net.tls("www.gnu.org", 443)
+                Net.send(s, "GET /licenses/gpl-3.0.txt HTTP/1.1\r\nHost: www.gnu.org"
+                    + "\r\nUser-Agent: tlstest\r\nConnection: close\r\n\r\n")
+                var status = Net.line(s)
+                var bytes = Net.drain(s)
+                if (status.startsWith("HTTP/1.1 200") && bytes > 30000L) {
+                    Program.pass("download", bytes.toString() + " bytes from www.gnu.org")
+                } else {
+                    Program.fail("download", status + ", " + bytes.toString() + " bytes")
+                }
+            } catch (e: Exception) {
+                Program.fail("download", Program.short(e.message))
+            }
+        }
+
+        static fun smtps() {
+            try {
+                var s = Net.tls("smtp.gmail.com", 465)
+                var greeting = Net.reply(s)
+                Net.send(s, "QUIT\r\n")
+                var bye = Net.reply(s)
+                if (greeting.startsWith("220") && bye.startsWith("221")) {
+                    Program.pass("smtps", "smtp.gmail.com:465 220, QUIT 221")
+                } else {
+                    Program.fail("smtps", greeting + " / " + bye)
+                }
+            } catch (e: Exception) {
+                Program.fail("smtps", Program.short(e.message))
+            }
+        }
+
+        static fun startTls() {
+            try {
+                var sock = Net.connect("smtp.gmail.com", 587)
+                var plain = new SocketStream(sock)
+                var greeting = Net.reply(plain)
+                Net.send(plain, "EHLO tlstest\r\n")
+                Net.reply(plain)
+                Net.send(plain, "STARTTLS\r\n")
+                var ready = Net.reply(plain)
+                if (!ready.startsWith("220")) {
+                    Program.fail("starttls", "STARTTLS answered " + ready)
+                    return
+                }
+                var s = new SslSocketStream(sock, "smtp.gmail.com")
+                Net.send(s, "EHLO tlstest\r\n")
+                var ehlo = Net.reply(s)
+                Net.send(s, "QUIT\r\n")
+                Net.reply(s)
+                if (greeting.startsWith("220") && ehlo.startsWith("250")) {
+                    Program.pass("starttls", "smtp.gmail.com:587, EHLO over TLS: " + ehlo)
+                } else {
+                    Program.fail("starttls", greeting + " / " + ehlo)
+                }
+            } catch (e: Exception) {
+                Program.fail("starttls", Program.short(e.message))
+            }
+        }
+
+        static fun refused(name: String, host: String) {
+            try {
+                var s = Net.tls(host, 443)
+                Program.fail(name, host + " was ACCEPTED; it must be refused")
+            } catch (e: Exception) {
+                var why = e.message
+                var at = why.indexOf("error:")
+                if (at >= 0) { why = why.substring(at.toUInt(), (why.length() - at).toUInt()) }
+                Program.pass(name, "refused " + host + ": " + Program.short(why))
+            }
+        }
+
+        static fun run(name: String, host: String) {
+            if (name == "https") { Program.https(host) }
+            if (name == "plain") { Program.plain() }
+            if (name == "download") { Program.download() }
+            if (name == "smtps") { Program.smtps() }
+            if (name == "starttls") { Program.startTls() }
+            if (name == "wronghost") { Program.refused("wrong host", "wrong.host.badssl.com") }
+            if (name == "selfsigned") { Program.refused("self-signed", "self-signed.badssl.com") }
+            if (name == "expired") { Program.refused("expired", "expired.badssl.com") }
+            if (name == "untrusted") { Program.refused("untrusted", "untrusted-root.badssl.com") }
+            if (name == "thread") {
+                var t = new Thread(new ThreadCheck() as Runnable)
+                t.name = "tls-thread"
+                t.start()
+                t.join()
+            }
+        }
+
+        static fun runAll(name: String, host: String) {
+            if (name != "") {
+                Program.run(name, host)
+                return
+            }
+            var names = ["https", "download", "smtps", "starttls", "wronghost",
+                "selfsigned", "expired", "untrusted", "thread"]
+            each (names, n) { Program.run(n, host) }
+            ("tlstest: " + Program.passed.toString() + " passed, "
+                + Program.failed.toString() + " failed (the thread check prints its own line)").println()
+        }
+
+        /**
+         * tlstest [--main] [--warm] [check [host]]
+         *
+         * The checks run on a second thread, the way a server uses TLS;
+         * --main runs them on the main task instead, and --warm calls
+         * SslSocketStream.warmCurrentTask() on the main task first.
+         */
+        static fun main(args: String[]) {
+            var onMain = false
+            var warm = false
+            var name = ""
+            var host = "example.com"
+            each (args, a) {
+                if (a == "--main") {
+                    onMain = true
+                } else if (a == "--warm") {
+                    warm = true
+                } else if (name == "") {
+                    name = a
+                } else {
+                    host = a
+                }
+            }
+            var where = "a second thread"
+            if (onMain) { where = "the main task" }
+            ("tlstest: TLS through am-ssl, on " + where).println()
+            if (warm) {
+                "tlstest: warmCurrentTask on the main task".println()
+                SslSocketStream.warmCurrentTask()
+            }
+            if (onMain) {
+                Program.runAll(name, host)
+                return
+            }
+            var t = new Thread(new Suite(name, host) as Runnable)
+            t.name = "tlstest"
+            t.start()
+            t.join()
+        }
+    }
+}
