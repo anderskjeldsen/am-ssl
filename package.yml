@@ -53,6 +53,9 @@ platforms:
   - id: linux-x64
     extends: libc
     gccCommand: gcc
+    gccAdditionalLibraries:
+      - ssl
+      - crypto
   - id: linux-ppc32
     extends: libc
     gccCommand: powerpc-linux-gnu-gcc -O1
@@ -142,7 +145,7 @@ buildTargets:
   - id: amigaos_docker
     platform: amigaos
     dockerBuild:
-      image: amiga-gcc
+      image: amiga-gcc:13
       buildPath: /host
   - id: macos
     platform: macos
