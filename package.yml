@@ -99,11 +99,27 @@ platforms:
       - ssl_shared
       - crypto_shared
       - atomic
+  # AROS x86_64 ABIv11 (AROS.games), built in aros-x86_64-native:latest
+  # (x86_64-aros-gcc 13.4.0, SDK-202609 sysroot with OpenSSL 1.1.0h:
+  # include/openssl + libssl.a/libcrypto.a). Same flags as am-git's
+  # aros-x86-64 — see that package for why each is required. The natives
+  # under src/native-c/aros-x86-64 are the libc OpenSSL implementation with
+  # AROS adjustments (SocketBase socket BIO, no-op SIGPIPE guard, explicit
+  # PRNG seeding, PROGDIR:cacert.pem trust store). ssl must link before
+  # crypto. SocketBase comes from -lnet via the shared `aros` base
+  # (am-net's `aros` platform declares it).
   - id: aros-x86-64
-    extends: libc
-    gccCommand: gcc
+    extends: aros
+    gccCommand: x86_64-aros-gcc -O2
     gccAdditionalOptions:
+      - -fno-common
+      - -D_REENTRANT
+      - -ffixed-r12
+    gccRemoveOptions:
       - -noixemul
+    gccAdditionalLibraries:
+      - ssl
+      - crypto
   # Shared AROS base (all architectures) — see am-lang-core's `aros`.
   - id: aros
     abstract: true

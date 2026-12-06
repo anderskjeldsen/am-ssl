@@ -7,7 +7,12 @@
 #include <Am/Lang/Long.h>
 #include <Am/Lang/Array.h>
 #include <Am/Lang/String.h>
-// No <openssl/ssl.h> here on purpose: the placeholder SslPollSession.c
-// keeps no TLS state, so the holder struct the libc variant defines is not
-// needed either. (The ABIv11 SDK does ship OpenSSL 1.1.0h headers/libs for
-// a future real implementation.)
+#include <openssl/ssl.h>
+#include <openssl/err.h>
+
+struct _ssl_poll_session_holder {
+    SSL_CTX *ssl_ctx;
+    SSL *ssl;
+};
+
+typedef struct _ssl_poll_session_holder ssl_poll_session_holder;
