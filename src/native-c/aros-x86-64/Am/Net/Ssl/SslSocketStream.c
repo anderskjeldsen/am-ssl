@@ -1,3 +1,4 @@
+#include <aros/am_net_aros.h>   /* first: per-task SocketBase */
 #include <libc/core.h>
 #include <Am/Net/Ssl/SslSocketStream.h>
 #include <aros-x86-64/Am/Net/Ssl/SslSocketStream.h>
@@ -12,9 +13,11 @@
 #include <Am/Lang/String.h>
 #include <libc/core_inline_functions.h>
 
+#include <aros/symbolsets.h>
 #include <openssl/err.h>
 #include <openssl/rand.h>
 #include <openssl/x509v3.h>
+#include <aros-x86-64/am_ssl_aros_bio.h>
 #include <signal.h>
 #include <sys/socket.h>
 #include <time.h>
@@ -24,10 +27,11 @@
  * (SDK-202609: include/openssl + libssl.a/libcrypto.a). This is the libc
  * OpenSSL implementation with three AROS adjustments:
  *
- *  1. Sockets: the Am.Net.Socket fd is a bsdsocket.library descriptor, and
- *     the SDK's OpenSSL was built against the same headers — its socket BIO
- *     (bss_sock.c) dispatches straight through SocketBase (libnet.a), so
- *     SSL_set_fd works as-is. No custom BIO needed.
+ *  1. Sockets: the Am.Net.Socket fd is a bsdsocket.library descriptor of the
+ *     task that created it. The SDK OpenSSL's socket BIO (SSL_set_fd) calls
+ *     through the global SocketBase, which only works on the main task, so
+ *     the SSL object gets am_ssl_aros_bio.h's BIO instead, which uses am-net's
+ *     per-task base.
  *
  *  2. SIGPIPE: a bsdsocket send() is an LVO call, not a write(2), so it
  *     never raises SIGPIPE. The SDK libc also has no pthread_sigmask /
@@ -108,6 +112,21 @@ static void am_ssl_aros_seed_prng(void)
 	RAND_add(seed, (int) sizeof(seed), (double) sizeof(seed));
 	RAND_poll();
 }
+
+/* OpenSSL's one-time global setup has to happen on the main task: when the
+ * first SSL_library_init() and PRNG seeding of a program run on a worker
+ * task, the program crashes in stdlib.library's strncpy (seen on AROS.games
+ * with an HTTPS request from an Am.Threading.Thread). A constructor runs it
+ * on the main task before main(), so it no longer matters which task makes
+ * the first TLS connection. The calls in __native_init stay; repeating them
+ * is harmless. */
+static void am_ssl_aros_global_init(void)
+{
+	SSL_library_init();
+	SSL_load_error_strings();
+	am_ssl_aros_seed_prng();
+}
+ADD2CTORS(am_ssl_aros_global_init, 0);
 
 /* Load the trust store. Order: SSL_CERT_FILE/SSL_CERT_DIR via OpenSSL's
  * default paths (set_default_verify_paths honours those env vars), then a
@@ -207,14 +226,15 @@ function_result Am_Net_Ssl_SslSocketStream__native_init_0(aobject * const this)
 	aobject * const this_r = __unwrap(this);
 	// get socket object
 	aobject * const socket = __unwrap(this_r->object_properties.class_object_properties.properties[Am_Net_Ssl_SslSocketStream_P_socket].nullable_value.value.object_value);
-	// get socket fd (a bsdsocket.library descriptor; the SDK's OpenSSL
-	// socket BIO dispatches through SocketBase, so SSL_set_fd is enough)
+	// get socket fd (a bsdsocket.library descriptor of this task)
 	int s = __unwrap(socket)->object_properties.class_object_properties.object_data.value.int_value;
 
-    if (!SSL_set_fd(ssl, s)) {
+    BIO *socket_bio = am_ssl_aros_bio_new(s);
+    if (socket_bio == NULL) {
 		__throw_simple_exception("Failed to set SSL file descriptor", "in Am_Net_Ssl_SslSocketStream__native_init_0", &__result);
 		goto __fail3;
     }
+    SSL_set_bio(ssl, socket_bio, socket_bio);   /* SSL_free frees the BIO */
 
 	// get host name
 	aobject * const host_name = __unwrap(this_r->object_properties.class_object_properties.properties[Am_Net_Ssl_SslSocketStream_P_hostName].nullable_value.value.object_value);
@@ -411,9 +431,11 @@ function_result Am_Net_Ssl_SslSocketStream_closeAmiSSLForThread_0(void)
 	return __result;
 }
 
-// No-op on libc. OpenSSL global init from any thread works fine there.
+// The constructor above already did this on the main task; calling it again
+// is harmless.
 function_result Am_Net_Ssl_SslSocketStream_warmCurrentTask_0(void)
 {
 	function_result __result = { .has_return_value = false };
+	am_ssl_aros_global_init();
 	return __result;
 }

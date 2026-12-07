@@ -1,12 +1,13 @@
 /* Non-blocking TLS on AROS x86_64 (ABIv11) — the libc OpenSSL backend with
- * the AROS adjustments described in SslSocketStream.c (socket BIO via
- * SocketBase, no-op SIGPIPE guard, explicit PRNG seeding, PROGDIR:cacert.pem
+ * the AROS adjustments described in SslSocketStream.c (a socket BIO on the
+ * calling task's SocketBase, no-op SIGPIPE guard, explicit PRNG seeding, PROGDIR:cacert.pem
  * trust store). See Am/Net/Ssl/SslPollSession.aml.
  *
  * The whole point is that nothing here waits. Every OpenSSL call runs against
  * a non-blocking bsdsocket fd and SSL_get_error turns "not yet" into
  * WANT_READ or WANT_WRITE, which the caller feeds to Am.Net.SocketPoll
  * alongside its other connections. */
+#include <aros/am_net_aros.h>   /* first: per-task SocketBase */
 #include <libc/core.h>
 #include <Am/Net/Ssl/SslPollSession.h>
 #include <aros-x86-64/Am/Net/Ssl/SslPollSession.h>
@@ -19,6 +20,7 @@
 #include <libc/core_inline_functions.h>
 #include <string.h>
 #include <openssl/x509v3.h>
+#include <aros-x86-64/am_ssl_aros_bio.h>
 #include <openssl/rand.h>
 #include <signal.h>
 #include <sys/socket.h>
@@ -184,12 +186,14 @@ function_result Am_Net_Ssl_SslPollSession__native_init_0(aobject *const this) {
                                  "in Am_Net_Ssl_SslPollSession__native_init_0", &__result);
         return __result;
     }
-    if (!SSL_set_fd(ssl, fd)) {
+    BIO *socket_bio = am_ssl_aros_bio_new(fd);
+    if (socket_bio == NULL) {
         SSL_free(ssl); SSL_CTX_free(ctx);
-        __throw_simple_exception("SslPollSession: SSL_set_fd failed",
+        __throw_simple_exception("SslPollSession: no socket BIO",
                                  "in Am_Net_Ssl_SslPollSession__native_init_0", &__result);
         return __result;
     }
+    SSL_set_bio(ssl, socket_bio, socket_bio);   /* SSL_free frees the BIO */
     /* SNI: required by GitHub, Aminet and most modern servers. */
     SSL_set_tlsext_host_name(ssl, host->string_value);
 

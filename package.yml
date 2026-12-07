@@ -107,7 +107,7 @@ platforms:
   # include/openssl + libssl.a/libcrypto.a). Same flags as am-git's
   # aros-x86-64 — see that package for why each is required. The natives
   # under src/native-c/aros-x86-64 are the libc OpenSSL implementation with
-  # AROS adjustments (SocketBase socket BIO, no-op SIGPIPE guard, explicit
+  # AROS adjustments (a socket BIO on the per-task SocketBase, no-op SIGPIPE guard, explicit
   # PRNG seeding, PROGDIR:cacert.pem trust store). ssl must link before
   # crypto. SocketBase comes from -lnet via the shared `aros` base
   # (am-net's `aros` platform declares it).
@@ -123,6 +123,10 @@ platforms:
     gccAdditionalLibraries:
       - ssl
       - crypto
+    # The OpenSSL BIO the natives use instead of SSL_set_fd(): it makes its
+    # socket calls through am-net's per-task SocketBase.
+    additionalHeaders:
+      - am_ssl_aros_bio.h
   # Shared AROS base (all architectures) — see am-lang-core's `aros`.
   - id: aros
     abstract: true
