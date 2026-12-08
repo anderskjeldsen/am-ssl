@@ -40,7 +40,11 @@
 #include <pthread.h>
 #include <signal.h>
 #include <sys/socket.h>
+// Where the socket can opt out of SIGPIPE (macOS: SO_NOSIGPIPE, set in the
+// constructor), no guard is needed; elsewhere (Linux) hold the signal back.
+#ifndef SO_NOSIGPIPE
 #define TLS_STREAM_SIGPIPE_GUARD 1
+#endif
 #endif
 
 typedef struct {
@@ -283,6 +287,12 @@ function_result Am_Net_Ssl_TlsStream__native_init_0(aobject * const this)
 		tls_throw("Failed to attach the socket", &__result, "in Am_Net_Ssl_TlsStream__native_init_0");
 		goto __fail;
 	}
+#if defined(SO_NOSIGPIPE) && !defined(PLATFORM_AMIGAOS) && !defined(PLATFORM_MORPHOS_PPC) && !defined(PLATFORM_AROS)
+	{
+		int no_sigpipe = 1;
+		setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &no_sigpipe, sizeof(no_sigpipe));
+	}
+#endif
 
 	TLS_GUARD_ENTER;
 	rc = server_mode ? SSL_accept(ssl) : SSL_connect(ssl);
