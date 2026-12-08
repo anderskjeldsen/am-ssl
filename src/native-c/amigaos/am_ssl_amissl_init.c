@@ -72,6 +72,17 @@ int am_ssl_amissl_ensure_initialised(void)
     // an SSL build under amiberry you'll need to track down whatever
     // makes the OpenSSL global init loop — don't put the stub back as
     // a workaround.
+    //
+    // Once per process, guarded here in C: an AmLang static (such as
+    // SslPrivate.openSslInitialized) is per isolate, so on a fresh
+    // worker thread it reads false even though main has done this. A
+    // second call from a worker that has not had its own InitAmiSSL
+    // yet would hang, so it must not get as far as OPENSSL_init_ssl.
+    static volatile int initialised = 0;
+    if (initialised) {
+        return 1;
+    }
+    initialised = 1;
     OPENSSL_init_ssl(
         OPENSSL_INIT_SSL_DEFAULT
         | OPENSSL_INIT_ADD_ALL_CIPHERS
