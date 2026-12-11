@@ -21,6 +21,11 @@ platforms:
       - -noixemul
     additionalLinkerFlags:
       - -noixemul
+  # AmigaOS programs on the PowerPC under WarpOS (warpos-dev toolchain, #433)
+  - id: amigaos-wos
+    extends: amigaos
+    gccCommand: ppc-warpos-gcc -O2
+    linkerCommand: ppc-warpos-gcc
   - id: morphos-ppc
     extends: libc
     gccCommand: ppc-morphos-gcc -O2
@@ -52,6 +57,12 @@ buildTargets:
     requiredStack: 102400
     dockerBuild:
       image: amiga-gcc:13
+      buildPath: /host
+  - id: amigaos-wos_docker
+    platform: amigaos-wos
+    requiredStack: 102400
+    dockerBuild:
+      image: warpos-dev:latest
       buildPath: /host
   - id: morphos-ppc_docker
     platform: morphos-ppc
