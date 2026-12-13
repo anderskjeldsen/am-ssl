@@ -1,3 +1,7 @@
+#if defined(PLATFORM_AROS_X86_64)
+// First: makes SocketBase the calling task's own bsdsocket base (am-net).
+#include <aros/am_net_aros.h>
+#endif
 #include <libc/core.h>
 #include <Am/Net/Ssl/TlsStream.h>
 #include <Am/IO/Stream.h>
@@ -22,6 +26,9 @@
 #include <openssl/pem.h>
 #include <openssl/rand.h>
 #include <openssl/x509.h>
+#if defined(PLATFORM_AROS_X86_64)
+#include <aros-x86-64/am_ssl_aros_bio.h>
+#endif
 
 // TlsStream: TLS with a pinned, self-signed server certificate. One file for
 // every OpenSSL-compatible backend: OpenSSL on Linux and macOS, AmiSSL on
@@ -283,10 +290,25 @@ function_result Am_Net_Ssl_TlsStream__native_init_0(aobject * const this)
 		tls_throw("Failed to create the TLS connection", &__result, "in Am_Net_Ssl_TlsStream__native_init_0");
 		goto __fail;
 	}
+#if defined(PLATFORM_AROS_X86_64)
+	// SSL_set_fd's socket BIO would call send()/recv() through the SDK's global
+	// SocketBase, which does not own this descriptor: the socket was opened (or
+	// obtained) on this task's own bsdsocket base. Use the per-task BIO, as
+	// SslSocketStream does.
+	{
+		BIO *bio = am_ssl_aros_bio_new(s);
+		if (bio == NULL) {
+			tls_throw("Failed to attach the socket", &__result, "in Am_Net_Ssl_TlsStream__native_init_0");
+			goto __fail;
+		}
+		SSL_set_bio(ssl, bio, bio);
+	}
+#else
 	if (!SSL_set_fd(ssl, s)) {
 		tls_throw("Failed to attach the socket", &__result, "in Am_Net_Ssl_TlsStream__native_init_0");
 		goto __fail;
 	}
+#endif
 #if defined(SO_NOSIGPIPE) && !defined(PLATFORM_AMIGAOS) && !defined(PLATFORM_MORPHOS_PPC) && !defined(PLATFORM_AROS)
 	{
 		int no_sigpipe = 1;
