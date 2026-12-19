@@ -217,7 +217,7 @@ function_result Am_Net_Ssl_SslSocketStream__native_init_0(aobject * const this)
                      "SSL handshake failed: SSL_get_error=%d, libc_errno=%d, amissl_task_errno=%d, %s",
                      ssl_err, libc_errno, task_errno, err_msg);
             // printf("Ssl: %s\n", details); fflush(stdout);
-            __throw_simple_exception(details, "in Am_Net_Ssl_SslSocketStream__native_init_0", &__result);
+            __throw_simple_exception_copy(details, "in Am_Net_Ssl_SslSocketStream__native_init_0", &__result);
             goto __fail4;
         }
     }
