@@ -1,0 +1,50 @@
+namespace Tests {
+
+    // TlsStream's helpers: identities, fingerprints, random hex and SHA-256.
+    // The handshake itself needs two ends; dosgate's tests cover it.
+    class TlsStreamTests {
+        import Am.Lang
+        import Am.Net.Ssl
+        import Am.Tests
+
+        test sha256OfKnownTexts() {
+            Assert.assertEquals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", TlsStream.sha256Hex(""))
+            Assert.assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", TlsStream.sha256Hex("abc"))
+        }
+
+        test randomHexHasTheLengthAndDiffers() {
+            var a = TlsStream.randomHex(32)
+            var b = TlsStream.randomHex(32)
+            Assert.assertEquals(64, a.getLength())
+            Assert.assertTrue(a != b)
+            Assert.assertEquals(2, TlsStream.randomHex(1).getLength())
+        }
+
+        test identityHoldsAKeyAndACertificate() {
+            var pem = TlsStream.generateIdentity("unit test", 30)
+            Assert.assertTrue(pem.indexOf("PRIVATE KEY-----") > 0)
+            Assert.assertTrue(pem.indexOf("-----BEGIN CERTIFICATE-----") > 0)
+            var fp = TlsStream.fingerprintOf(pem)
+            // 32 bytes: 64 hex digits and 31 colons.
+            Assert.assertEquals(95, fp.getLength())
+            Assert.assertEquals(fp, TlsStream.fingerprintOf(pem))
+            Assert.assertTrue(fp != TlsStream.fingerprintOf(TlsStream.generateIdentity("unit test", 30)))
+        }
+
+        test fingerprintOfTextWithoutACertificateThrows() {
+            var threw = false
+            try {
+                TlsStream.fingerprintOf("no certificate here")
+            } catch (e: Exception) {
+                threw = true
+            }
+            Assert.assertTrue(threw)
+        }
+
+        test addEntropyAcceptsAnyText() {
+            TlsStream.addEntropy("00ff10ab")
+            TlsStream.addEntropy("not hex at all")
+            Assert.assertEquals(16, TlsStream.randomHex(8).getLength())
+        }
+    }
+}

@@ -1,0 +1,152 @@
+namespace Am.Net.Ssl
+{
+    /**
+     * A TLS connection between two programs that trust each other through a pinned certificate
+     * rather than a certificate authority: the server side of a connection, or a client that
+     * checks the server's certificate against a SHA-256 fingerprint it already knows.
+     *
+     * The server holds an identity (a private key and a self-signed certificate in one PEM
+     * text) made once with generateIdentity() and kept on disk. A client learns the server's
+     * fingerprint once, out of band or on first use, and from then on connects with
+     * connectPinned(): a different certificate is a failed connection, not a warning. Use
+     * SslSocketStream instead to talk to a public server with a CA-signed certificate.
+     *
+     * The handshake happens in the constructor, on the calling thread. On AmigaOS the main task
+     * needs nothing more; a worker thread brings AmiSSL up for itself on first use.
+     */
+    // One native file (native-c/libc) serves every platform that extends libc, AmigaOS and
+    // MorphOS included.
+    #implementationPlatforms "libc"
+    native class TlsStream(private var socket: Socket, private var serverMode: Bool, private var material: String) : Stream
+    {
+        import Am.Lang
+        import Am.IO
+        import Am.Net
+
+        /**
+         * Accepts a TLS connection on a socket returned by Socket.accept(), presenting the
+         * identity's certificate. The client's certificate is not asked for: authenticate the
+         * client inside the connection.
+         * @param socket An accepted, connected socket
+         * @param identityPem The key and certificate made by generateIdentity()
+         * @return The established connection
+         * @throws Exception if the identity cannot be read or the handshake fails
+         */
+        static fun accept(socket: Socket, identityPem: String): TlsStream {
+            SslSocketStream.warmCurrentTask()
+            return new TlsStream(socket, true, identityPem)
+        }
+
+        /**
+         * Starts a TLS connection on a connected socket and checks the server's certificate
+         * against a fingerprint. An empty fingerprint accepts any certificate: use that only
+         * for a first contact, then keep peerFingerprint() and pass it from then on.
+         * @param socket A socket connected to the server
+         * @param fingerprint The expected SHA-256 fingerprint as fingerprintOf() writes it, or ""
+         * @return The established connection
+         * @throws Exception if the handshake fails or the certificate does not match
+         */
+        static fun connectPinned(socket: Socket, fingerprint: String): TlsStream {
+            SslSocketStream.warmCurrentTask()
+            return new TlsStream(socket, false, fingerprint)
+        }
+
+        /**
+         * Reads up to length bytes. Returns 0 at the end of the stream; a peer that closes
+         * without close_notify is the end of the stream too.
+         */
+        native fun read(buffer: UByte[], offset: Long, length: UInt): UInt
+
+        /** Writes everything or throws. */
+        native fun write(buffer: UByte[], offset: Long, length: UInt)
+
+        /**
+         * The SHA-256 fingerprint of the certificate the server presented, on a client
+         * connection; "" on a server connection.
+         * @return Upper-case hex bytes separated by ":"
+         */
+        native fun peerFingerprint(): String
+
+        fun seekFromStart(offset: Long) {
+            throw new Exception("Not supported")
+        }
+
+        fun readByte(): Int {
+            throw new Exception("Not supported")
+            return 0
+        }
+
+        fun writeByte(byte: Int) {
+            throw new Exception("Not supported")
+        }
+
+        /**
+         * Makes a new server identity: an EC P-256 private key and a self-signed certificate
+         * for it, both PEM-encoded in one text. Keep it private; it is what the server proves
+         * itself with.
+         * @param commonName The certificate's subject, such as the machine's name
+         * @param days How long the certificate is valid
+         * @return The key and the certificate, PEM-encoded
+         * @throws Exception if the key or the certificate cannot be made
+         */
+        static fun generateIdentity(commonName: String, days: Int): String {
+            SslSocketStream.warmCurrentTask()
+            return TlsStream.generateIdentityNative(commonName, days)
+        }
+
+        private static native fun generateIdentityNative(commonName: String, days: Int): String
+
+        /**
+         * The SHA-256 fingerprint of the certificate in an identity (or in any PEM text holding
+         * a certificate), in the form connectPinned() expects.
+         * @param pem PEM text holding a certificate
+         * @return Upper-case hex bytes separated by ":"
+         * @throws Exception if there is no certificate in the text
+         */
+        static fun fingerprintOf(pem: String): String {
+            SslSocketStream.warmCurrentTask()
+            return TlsStream.fingerprintOfNative(pem)
+        }
+
+        private static native fun fingerprintOfNative(pem: String): String
+
+        /**
+         * Cryptographically random bytes from the TLS library, as lower-case hex: for tokens,
+         * nonces and keys.
+         * @param byteCount How many random bytes (the result is twice as long)
+         * @return The bytes as hex
+         * @throws Exception if the random generator is not seeded
+         */
+        static fun randomHex(byteCount: Int): String {
+            SslSocketStream.warmCurrentTask()
+            return TlsStream.randomHexNative(byteCount)
+        }
+
+        private static native fun randomHexNative(byteCount: Int): String
+
+        /**
+         * The SHA-256 digest of a text's bytes, as lower-case hex.
+         * @param text The text to digest
+         * @return 64 hex digits
+         */
+        static fun sha256Hex(text: String): String {
+            SslSocketStream.warmCurrentTask()
+            return TlsStream.sha256HexNative(text)
+        }
+
+        private static native fun sha256HexNative(text: String): String
+
+        /**
+         * Mixes bytes from elsewhere into the random generator, such as random bytes a peer
+         * with a hardware source sent. On AmigaOS, which has no such source, this strengthens
+         * what randomHex() returns afterwards. It never weakens the generator.
+         * @param hex The bytes as hex digits; anything that is not a hex digit is ignored
+         */
+        static fun addEntropy(hex: String) {
+            SslSocketStream.warmCurrentTask()
+            TlsStream.addEntropyNative(hex)
+        }
+
+        private static native fun addEntropyNative(hex: String)
+    }
+}
