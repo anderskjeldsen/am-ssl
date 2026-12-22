@@ -16,7 +16,7 @@ namespace Am.Net.Ssl
      */
     // One native file (native-c/libc) serves every platform that extends libc, AmigaOS and
     // MorphOS included.
-    #implementationPlatforms "libc"
+    #implementationPlatforms "libc", "focos"
     native class TlsStream(private var socket: Socket, private var serverMode: Bool, private var material: String) : Stream
     {
         import Am.Lang
