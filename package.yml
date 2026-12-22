@@ -28,6 +28,16 @@ platforms:
     abstract: true
     additionalHeaders:
     additionalCSources: 
+  # focOS: client sessions of its tls.library 2 over am-net's sockets
+  # (src/native-c/focos). TlsStream, a server and pinning, is not there.
+  - id: focos
+    abstract: true
+    extends: libc
+    additionalHeaders:
+      - focos_tls.h
+    additionalCSources:
+      - inputFilename: focos_tls.c
+        outputFilename: focos_tls.o
   - id: amigaos
     extends: libc
     gccCommand: m68k-amigaos-gcc
