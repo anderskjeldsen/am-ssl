@@ -28,8 +28,7 @@ platforms:
     abstract: true
     additionalHeaders:
     additionalCSources: 
-  # focOS: client sessions of its tls.library 2 over am-net's sockets
-  # (src/native-c/focos). TlsStream, a server and pinning, is not there.
+  # focOS: CA clients use tls.library 2. TlsStream requires version 3.
   - id: focos
     abstract: true
     extends: libc
@@ -167,8 +166,6 @@ buildTargets:
       - make -f macos.makefile
   - id: macos-arm
     platform: macos-arm
-    commands:
-      - make -f macos-arm.makefile
   - id: linux-x64
     platform: linux-x64
   - id: morphos-ppc_docker
