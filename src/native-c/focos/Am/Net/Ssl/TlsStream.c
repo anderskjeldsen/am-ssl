@@ -9,10 +9,10 @@
 #include <libc/core_inline_functions.h>
 
 typedef struct {
-    RetroTLS id;
+    FocosTLS id;
     uint32_t timeout_ticks;
     char fingerprint[96];
-    const RetroTLSLibrary *tls;
+    const FocosTLSLibrary *tls;
 } Session;
 
 static string_holder *string_of(aobject *object)
@@ -20,9 +20,9 @@ static string_holder *string_of(aobject *object)
     return __unwrap(object)->object_properties.class_object_properties.object_data.value.custom_value;
 }
 
-static const RetroTLSLibrary *open_tls(function_result *r)
+static const FocosTLSLibrary *open_tls(function_result *r)
 {
-    const RetroTLSLibrary *tls = exec_open_library("tls.library", 3);
+    const FocosTLSLibrary *tls = exec_open_library("tls.library", 3);
     if (!tls) __throw_simple_exception("TlsStream needs tls.library 3", __func__, r);
     return tls;
 }
@@ -101,15 +101,15 @@ static unsigned decode(const char *pem, const char *begin, const char *end,
     return n;
 }
 
-static unsigned certificate(const char *pem, RetroTLSIdentity *id)
+static unsigned certificate(const char *pem, FocosTLSIdentity *id)
 {
     return decode(pem, "-----BEGIN CERTIFICATE-----", "-----END CERTIFICATE-----",
                   id->certificate, sizeof id->certificate);
 }
 
-static int accept_pem(const RetroTLSLibrary *tls, RetroSocket socket, const char *pem, RetroTLS *out)
+static int accept_pem(const FocosTLSLibrary *tls, FocosSocket socket, const char *pem, FocosTLS *out)
 {
-    RetroTLSIdentity id = {0};
+    FocosTLSIdentity id = {0};
     unsigned k = decode(pem, "-----BEGIN EC PRIVATE KEY-----", "-----END EC PRIVATE KEY-----",
                         id.key, sizeof id.key);
     if (!k) k = decode(pem, "-----BEGIN PRIVATE KEY-----", "-----END PRIVATE KEY-----",
@@ -132,7 +132,7 @@ static Session *session_of(aobject *this)
 function_result Am_Net_Ssl_TlsStream__native_init_0(aobject * const this)
 {
     function_result r = {0};
-    const RetroTLSLibrary *tls = open_tls(&r);
+    const FocosTLSLibrary *tls = open_tls(&r);
     if (!tls) return r;
     aobject *self = __unwrap(this);
 #define FIELD(name) self->object_properties.class_object_properties.properties[Am_Net_Ssl_TlsStream_P_##name].nullable_value.value
@@ -140,8 +140,8 @@ function_result Am_Net_Ssl_TlsStream__native_init_0(aobject * const this)
     bool server = FIELD(serverMode).bool_value;
     string_holder *material = string_of(FIELD(material).object_value);
 #undef FIELD
-    FocosSocket *raw = focos_socket(socket);
-    RetroSocket handle = focos_socket_id(socket);
+    FocosConnection *raw = focos_socket(socket);
+    FocosSocket handle = focos_socket_id(socket);
     Session *s = calloc(1, sizeof *s);
     unsigned char digest[32];
     int rc = EXEC_INVALID;
@@ -208,7 +208,7 @@ function_result Am_Net_Ssl_TlsStream_read_0(aobject * const this, aobject * buff
     Session *s = session_of(this);
     char *data = range(buffer, offset, length);
     const char *why = "TLS stream is closed";
-    const RetroTLSLibrary *tls = s ? s->tls : NULL;
+    const FocosTLSLibrary *tls = s ? s->tls : NULL;
     if (!tls || !data) {
         __throw_simple_exception(tls ? "Read length is bigger than array" : why, where, &__result);
         return __result;
@@ -240,7 +240,7 @@ function_result Am_Net_Ssl_TlsStream_write_0(aobject * const this, aobject * buf
     Session *s = session_of(this);
     char *data = range(buffer, offset, length);
     const char *why = "TLS stream is closed";
-    const RetroTLSLibrary *tls = s ? s->tls : NULL;
+    const FocosTLSLibrary *tls = s ? s->tls : NULL;
     if (!tls || !data) {
         __throw_simple_exception(tls ? "Write length is bigger than array" : why, where, &__result);
         return __result;
@@ -270,9 +270,9 @@ function_result Am_Net_Ssl_TlsStream_peerFingerprint_0(aobject * const this)
 function_result Am_Net_Ssl_TlsStream_generateIdentityNative_0(aobject *common_name, int days)
 {
     function_result r = { .has_return_value = true };
-    const RetroTLSLibrary *tls = open_tls(&r);
+    const FocosTLSLibrary *tls = open_tls(&r);
     if (!tls) return r;
-    RetroTLSIdentity id = {0};
+    FocosTLSIdentity id = {0};
     unsigned char probe;
     uint32_t start = exec_ticks();
     int rc;
@@ -297,9 +297,9 @@ function_result Am_Net_Ssl_TlsStream_generateIdentityNative_0(aobject *common_na
 function_result Am_Net_Ssl_TlsStream_fingerprintOfNative_0(aobject *pem)
 {
     function_result r = { .has_return_value = true };
-    const RetroTLSLibrary *tls = open_tls(&r);
+    const FocosTLSLibrary *tls = open_tls(&r);
     if (!tls) return r;
-    RetroTLSIdentity id;
+    FocosTLSIdentity id;
     unsigned c = certificate(string_of(pem)->string_value, &id);
     unsigned char digest[32];
     char text[96];
@@ -316,7 +316,7 @@ function_result Am_Net_Ssl_TlsStream_fingerprintOfNative_0(aobject *pem)
 function_result Am_Net_Ssl_TlsStream_randomHexNative_0(int byte_count)
 {
     function_result r = { .has_return_value = true };
-    const RetroTLSLibrary *tls = open_tls(&r);
+    const FocosTLSLibrary *tls = open_tls(&r);
     if (!tls) return r;
     unsigned char bytes[256];
     char text[513];
@@ -335,7 +335,7 @@ function_result Am_Net_Ssl_TlsStream_randomHexNative_0(int byte_count)
 function_result Am_Net_Ssl_TlsStream_sha256HexNative_0(aobject *text)
 {
     function_result r = { .has_return_value = true };
-    const RetroTLSLibrary *tls = open_tls(&r);
+    const FocosTLSLibrary *tls = open_tls(&r);
     if (!tls) return r;
     string_holder *s = string_of(text);
     unsigned char digest[32];

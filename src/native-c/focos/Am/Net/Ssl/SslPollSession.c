@@ -14,8 +14,8 @@
 enum { OK = 0, WANT_READ = -1, WANT_WRITE = -2, FAILED = -3, CLOSED = -4 };
 
 typedef struct {
-    RetroTLS id;           // 0 until the session is attached
-    RetroSocket socket;    // for status after the hand-over
+    FocosTLS id;           // 0 until the session is attached
+    FocosSocket socket;    // for status after the hand-over
     bool open;
 } Session;
 
@@ -34,7 +34,7 @@ static function_result int_result(int n)
 static int waiting_for(const Session *s)
 {
     const char *why;
-    const RetroNetworkLibrary *net = focos_net(&why);
+    const FocosNetworkLibrary *net = focos_net(&why);
     int status = net ? net->Status(s->socket) : -1;
     return status >= 0 && !(status & NETWORK_WRITABLE) ? WANT_WRITE : WANT_READ;
 }
@@ -54,7 +54,7 @@ function_result Am_Net_Ssl_SslPollSession__native_init_0(aobject *const this)
 static void end(Session *s)
 {
     const char *why;
-    const RetroTLSLibrary *tls = s->id ? focos_tls(&why) : NULL;
+    const FocosTLSLibrary *tls = s->id ? focos_tls(&why) : NULL;
     if (tls) tls->Close(s->id);
     s->id = 0;
     s->open = false;
@@ -89,13 +89,13 @@ function_result Am_Net_Ssl_SslPollSession_handshake_0(aobject *const this)
         aobject *socket = __unwrap(self->object_properties.class_object_properties.properties[Am_Net_Ssl_SslPollSession_P_socket].nullable_value.value.object_value);
         aobject *host = __unwrap(self->object_properties.class_object_properties.properties[Am_Net_Ssl_SslPollSession_P_hostName].nullable_value.value.object_value);
         string_holder *name = host->object_properties.class_object_properties.object_data.value.custom_value;
-        RetroSocket raw = focos_socket_id(socket);
+        FocosSocket raw = focos_socket_id(socket);
         int rc = focos_tls_attach(socket, name->string_value, false, &s->id, &why);
         if (rc == EXEC_AGAIN) return int_result(WANT_WRITE);
         if (rc) return int_result(FAILED);
         s->socket = raw;
     }
-    const RetroTLSLibrary *tls = focos_tls(&why);
+    const FocosTLSLibrary *tls = focos_tls(&why);
     int rc = tls->Handshake(s->id);
     if (rc == EXEC_AGAIN) return int_result(waiting_for(s));
     if (rc) return int_result(FAILED);

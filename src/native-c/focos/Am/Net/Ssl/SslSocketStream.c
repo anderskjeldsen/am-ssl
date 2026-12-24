@@ -11,7 +11,7 @@
 enum { HANDSHAKE_SECONDS = 60 };
 
 typedef struct {
-    RetroTLS id;
+    FocosTLS id;
     uint32_t timeout_ticks;  // the socket's receive timeout
 } Session;
 
@@ -25,7 +25,7 @@ static void end(aobject *this)
     Session *s = session_of(this);
     if (!s) return;
     const char *why;
-    const RetroTLSLibrary *tls = focos_tls(&why);
+    const FocosTLSLibrary *tls = focos_tls(&why);
     if (tls) tls->Close(s->id);
     __unwrap(this)->object_properties.class_object_properties.object_data.value.custom_value = NULL;
     free(s);
@@ -39,7 +39,7 @@ function_result Am_Net_Ssl_SslSocketStream__native_init_0(aobject * const this)
     aobject *socket = __unwrap(self->object_properties.class_object_properties.properties[Am_Net_Ssl_SslSocketStream_P_socket].nullable_value.value.object_value);
     aobject *host = __unwrap(self->object_properties.class_object_properties.properties[Am_Net_Ssl_SslSocketStream_P_hostName].nullable_value.value.object_value);
     string_holder *name = host->object_properties.class_object_properties.object_data.value.custom_value;
-    FocosSocket *raw = focos_socket(socket);
+    FocosConnection *raw = focos_socket(socket);
     Session *s = calloc(1, sizeof *s);
     if (!s) {
         __throw_simple_exception("Out of memory", where, &__result);
@@ -54,7 +54,7 @@ function_result Am_Net_Ssl_SslSocketStream__native_init_0(aobject * const this)
         return __result;
     }
     self->object_properties.class_object_properties.object_data.value.custom_value = s;
-    const RetroTLSLibrary *tls = focos_tls(&why);
+    const FocosTLSLibrary *tls = focos_tls(&why);
     uint32_t start = exec_ticks();
     while ((rc = tls->Handshake(s->id)) == EXEC_AGAIN) {
         if (exec_ticks() - start > HANDSHAKE_SECONDS * 100u) break;
@@ -97,7 +97,7 @@ function_result Am_Net_Ssl_SslSocketStream_read_0(aobject * const this, aobject 
     Session *s = session_of(this);
     char *data = range(buffer, offset, length);
     const char *why = "TLS stream is closed";
-    const RetroTLSLibrary *tls = s ? focos_tls(&why) : NULL;
+    const FocosTLSLibrary *tls = s ? focos_tls(&why) : NULL;
     if (!tls || !data) {
         __throw_simple_exception(tls ? "Read length is bigger than array" : why, where, &__result);
         return __result;
@@ -129,7 +129,7 @@ function_result Am_Net_Ssl_SslSocketStream_write_0(aobject * const this, aobject
     Session *s = session_of(this);
     char *data = range(buffer, offset, length);
     const char *why = "TLS stream is closed";
-    const RetroTLSLibrary *tls = s ? focos_tls(&why) : NULL;
+    const FocosTLSLibrary *tls = s ? focos_tls(&why) : NULL;
     if (!tls || !data) {
         __throw_simple_exception(tls ? "Write length is bigger than array" : why, where, &__result);
         return __result;

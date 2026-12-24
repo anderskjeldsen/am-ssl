@@ -7,10 +7,10 @@
 
 enum { ANCHORS_MAX = 65536, BUSY_SECONDS = 60 };
 
-const RetroTLSLibrary *focos_tls(const char **why)
+const FocosTLSLibrary *focos_tls(const char **why)
 {
-    static const RetroTLSLibrary *tls;
-    if (!tls) tls = (const RetroTLSLibrary *)exec_open_library("tls.library", 2);
+    static const FocosTLSLibrary *tls;
+    if (!tls) tls = (const FocosTLSLibrary *)exec_open_library("tls.library", 2);
     if (!tls) *why = "No TLS on this focOS: boot a build with tls.library 2 (make fhd-tls)";
     return tls;
 }
@@ -43,15 +43,15 @@ static const unsigned char *anchors(unsigned *size, const char **why)
     return NULL;
 }
 
-int focos_tls_attach(aobject *socket, const char *host, bool wait, RetroTLS *out, const char **why)
+int focos_tls_attach(aobject *socket, const char *host, bool wait, FocosTLS *out, const char **why)
 {
-    const RetroTLSLibrary *tls = focos_tls(why);
+    const FocosTLSLibrary *tls = focos_tls(why);
     if (!tls) return EXEC_UNSUPPORTED;
     unsigned size;
     const unsigned char *der = anchors(&size, why);
     if (!der) return TLS_CERTIFICATE;
-    FocosSocket *s = focos_socket(socket);
-    RetroSocket id = focos_socket_id(socket);
+    FocosConnection *s = focos_socket(socket);
+    FocosSocket id = focos_socket_id(socket);
     if (!id) {
         *why = "Socket not connected";
         return EXEC_INVALID;
