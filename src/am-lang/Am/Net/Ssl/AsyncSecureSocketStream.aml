@@ -170,11 +170,11 @@ namespace Am.Net.Ssl
                                 keepReading = false
                             } else {
                                 var i = 0
-                                while (i < n) {
+                                while ((i as UInt) < n) {
                                     out.add((chunk[i.toUInt()].toInt() & 0xFF).toUByte())
                                     i = i + 1
                                 }
-                                totalRead = totalRead + n
+                                totalRead = totalRead + (n as Int)
                                 if (totalRead >= maxBytes) {
                                     keepReading = false
                                 }
