@@ -64,7 +64,7 @@ int focos_tls_attach(aobject *socket, const char *host, bool wait, FocosTLS *out
             return 0;
         }
         // EXEC_LIMIT: another session is open, and only one can be.
-        if (rc != FOCOS_EXEC_LIMIT) {
+        if (rc != EXEC_LIMIT) {
             *why = focos_tls_message(rc);
             return rc;
         }
